@@ -33,9 +33,14 @@ export function Sidebar({ mobileOpen, setMobileOpen }: { mobileOpen?: boolean; s
       {/* Brand / New Chat */}
       <div className="p-4 flex flex-col gap-4 border-b border-sidebar-border/50">
         <div className="flex items-center justify-between px-2">
-          <span className="font-bold text-xl tracking-tight bg-gradient-to-r from-primary to-blue-400 bg-clip-text text-transparent">
-            JARVIS
-          </span>
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg overflow-hidden border border-primary/20 shadow-sm">
+              <img src="/jarvis-avatar.png" alt="JARVIS" className="w-full h-full object-cover" />
+            </div>
+            <span className="font-bold text-xl tracking-tight bg-gradient-to-r from-primary to-blue-400 bg-clip-text text-transparent">
+              JARVIS
+            </span>
+          </div>
           <button onClick={toggleTheme} className="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors">
             <Settings className="w-5 h-5 text-muted-foreground" />
           </button>

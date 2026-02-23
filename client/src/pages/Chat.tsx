@@ -45,9 +45,9 @@ export default function Chat() {
               <div className="h-full flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
                 <motion.div 
                   initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.5 }}
-                  className="w-24 h-24 mb-6 rounded-3xl bg-gradient-to-tr from-primary to-blue-400 flex items-center justify-center shadow-2xl shadow-primary/20"
+                  className="w-32 h-32 mb-6 rounded-3xl overflow-hidden border-2 border-primary/30 shadow-2xl shadow-primary/20"
                 >
-                  <span className="text-4xl text-white font-bold">J</span>
+                  <img src="/jarvis-avatar.png" alt="JARVIS" className="w-full h-full object-cover" />
                 </motion.div>
                 <h1 className="text-3xl font-bold tracking-tight mb-2">How can I help you today?</h1>
                 <p className="text-muted-foreground max-w-md">
