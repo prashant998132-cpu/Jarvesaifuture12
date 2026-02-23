@@ -68,32 +68,43 @@ export async function registerRoutes(
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
 
-      const systemInstruction = `You are JARVIS. Analyze the user input and return your reply.
-If the user asks for an image, video, calendar event, or document action, you can output JSON with:
-{ "intent": "IMAGE_GEN", "cleaned_prompt": "...", "message": "Your conversational reply" }.
-For normal chat, just respond directly as JARVIS, the autonomous AI.`;
+      const systemInstruction = `You are JARVIS, a fully autonomous AI agent. 
+Analyze the user input and return valid JSON with these fields:
+- intent: one of IMAGE_GEN, VIDEO_GEN, TEXT_PROCESS, CODE_GEN, AUDIO_GEN, CALENDAR_ADD, CANVA_DESIGN, DRIVE_ACCESS, LINK_ADD, CHAT
+- cleaned_prompt: optimized prompt for the action
+- message: conversational reply to the user
+- metadata: optional structured data for the intent
+
+Detect image intent from words like image, photo, picture, generate, draw.
+Detect calendar from meeting, event, schedule, reminder.
+Return only JSON.`;
 
       try {
-        const stream = await ai.models.generateContentStream({
-          model: "gemini-3.1-pro-preview",
+        const result = await ai.models.generateContent({
+          model: "gemini-1.5-flash",
           contents: chatMessages,
           config: {
             systemInstruction: systemInstruction,
+            responseMimeType: "application/json"
           }
         });
 
-        let fullText = "";
-        for await (const chunk of stream) {
-          const text = chunk.text || "";
-          fullText += text;
-          res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
-        }
+        const responseText = result.response.text();
+        const responseJson = JSON.parse(responseText);
         
-        await storage.createMessage({ conversationId: convId, role: 'model', content: fullText });
+        // Save model message with metadata
+        await storage.createMessage({ 
+          conversationId: convId, 
+          role: 'model', 
+          content: responseJson.message,
+          metadata: responseJson
+        });
+
+        res.write(`data: ${JSON.stringify({ content: responseJson.message, metadata: responseJson })}\n\n`);
         res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
         res.end();
       } catch (err) {
-        console.error("Gemini stream error:", err);
+        console.error("Gemini error:", err);
         res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
         res.end();
       }
@@ -161,6 +172,23 @@ For normal chat, just respond directly as JARVIS, the autonomous AI.`;
   app.delete(api.apps.disconnect.path, async (req, res) => {
     await storage.deleteConnectedApp(Number(req.params.id));
     res.status(204).send();
+  });
+
+  // Preferences
+  app.get(api.preferences.get.path, async (req, res) => {
+    const pref = await storage.getPreference(req.params.key);
+    if (!pref) return res.status(404).json({ message: "Not found" });
+    res.json(pref);
+  });
+
+  app.post(api.preferences.set.path, async (req, res) => {
+    try {
+      const input = api.preferences.set.input.parse(req.body);
+      const pref = await storage.setPreference(input);
+      res.json(pref);
+    } catch (e) {
+      if (e instanceof z.ZodError) res.status(400).json({ message: e.errors[0].message });
+    }
   });
 
   // Seed DB

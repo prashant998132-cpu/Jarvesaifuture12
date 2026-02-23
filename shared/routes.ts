@@ -1,5 +1,16 @@
 import { z } from 'zod';
-import { insertConversationSchema, insertMessageSchema, insertLinkSchema, insertConnectedAppSchema, conversations, messages, links, connectedApps } from './schema';
+import { 
+  insertConversationSchema, 
+  insertMessageSchema, 
+  insertLinkSchema, 
+  insertConnectedAppSchema, 
+  insertUserPreferenceSchema,
+  conversations, 
+  messages, 
+  links, 
+  connectedApps,
+  userPreferences
+} from './schema';
 
 export const errorSchemas = {
   validation: z.object({ message: z.string(), field: z.string().optional() }),
@@ -118,6 +129,35 @@ export const api = {
         204: z.void(),
         404: errorSchemas.notFound,
       },
+    }
+  },
+  preferences: {
+    get: {
+      method: 'GET' as const,
+      path: '/api/preferences/:key' as const,
+      responses: {
+        200: z.custom<typeof userPreferences.$inferSelect>(),
+        404: errorSchemas.notFound,
+      },
+    },
+    set: {
+      method: 'POST' as const,
+      path: '/api/preferences' as const,
+      input: insertUserPreferenceSchema,
+      responses: {
+        200: z.custom<typeof userPreferences.$inferSelect>(),
+        400: errorSchemas.validation,
+      },
+    }
+  },
+  voice: {
+    transcribe: {
+      method: 'POST' as const,
+      path: '/api/voice/transcribe' as const,
+      input: z.object({ audio: z.string() }), // base64
+      responses: {
+        200: z.object({ text: z.string() }),
+      }
     }
   }
 };

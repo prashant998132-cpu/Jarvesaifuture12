@@ -1,8 +1,8 @@
 import { db } from "./db";
 import {
-  conversations, messages, links, connectedApps,
-  type InsertConversation, type InsertMessage, type InsertLink, type InsertConnectedApp,
-  type Conversation, type Message, type Link, type ConnectedApp
+  conversations, messages, links, connectedApps, userPreferences,
+  type InsertConversation, type InsertMessage, type InsertLink, type InsertConnectedApp, type InsertUserPreference,
+  type Conversation, type Message, type Link, type ConnectedApp, type UserPreference
 } from "@shared/schema";
 import { eq, desc } from "drizzle-orm";
 
@@ -28,6 +28,10 @@ export interface IStorage {
   getConnectedApps(): Promise<ConnectedApp[]>;
   createConnectedApp(data: InsertConnectedApp): Promise<ConnectedApp>;
   deleteConnectedApp(id: number): Promise<void>;
+
+  // Preferences
+  getPreference(key: string): Promise<UserPreference | undefined>;
+  setPreference(data: InsertUserPreference): Promise<UserPreference>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -93,6 +97,22 @@ export class DatabaseStorage implements IStorage {
 
   async deleteConnectedApp(id: number) {
     await db.delete(connectedApps).where(eq(connectedApps.id, id));
+  }
+
+  async getPreference(key: string) {
+    const [pref] = await db.select().from(userPreferences).where(eq(userPreferences.key, key));
+    return pref;
+  }
+
+  async setPreference(data: InsertUserPreference) {
+    const [pref] = await db.insert(userPreferences)
+      .values(data)
+      .onConflictDoUpdate({
+        target: userPreferences.key,
+        set: { value: data.value, updatedAt: new Date() }
+      })
+      .returning();
+    return pref;
   }
 }
 

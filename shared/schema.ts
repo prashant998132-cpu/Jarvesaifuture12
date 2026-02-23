@@ -13,6 +13,7 @@ export const messages = pgTable("messages", {
   conversationId: integer("conversation_id").notNull(),
   role: text("role").notNull(),
   content: text("content").notNull(),
+  metadata: jsonb("metadata"), // For storing structured data like intents
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -36,11 +37,19 @@ export const connectedApps = pgTable("connected_apps", {
   connectedAt: timestamp("connected_at").defaultNow(),
 });
 
+export const userPreferences = pgTable("user_preferences", {
+  id: serial("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  value: jsonb("value").notNull(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
 // Zod schemas
 export const insertConversationSchema = createInsertSchema(conversations).omit({ id: true, createdAt: true });
 export const insertMessageSchema = createInsertSchema(messages).omit({ id: true, createdAt: true });
 export const insertLinkSchema = createInsertSchema(links).omit({ id: true, createdAt: true, clickCount: true, lastClickedAt: true });
 export const insertConnectedAppSchema = createInsertSchema(connectedApps).omit({ id: true, connectedAt: true });
+export const insertUserPreferenceSchema = createInsertSchema(userPreferences).omit({ id: true, updatedAt: true });
 
 // Types
 export type Conversation = typeof conversations.$inferSelect;
@@ -54,3 +63,6 @@ export type InsertLink = z.infer<typeof insertLinkSchema>;
 
 export type ConnectedApp = typeof connectedApps.$inferSelect;
 export type InsertConnectedApp = z.infer<typeof insertConnectedAppSchema>;
+
+export type UserPreference = typeof userPreferences.$inferSelect;
+export type InsertUserPreference = z.infer<typeof insertUserPreferenceSchema>;
