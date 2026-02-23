@@ -1,18 +1,56 @@
-import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, boolean, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+export const conversations = pgTable("conversations", {
+  id: serial("id").primaryKey(),
+  title: text("title").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export const messages = pgTable("messages", {
+  id: serial("id").primaryKey(),
+  conversationId: integer("conversation_id").notNull(),
+  role: text("role").notNull(),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
-export type InsertUser = z.infer<typeof insertUserSchema>;
-export type User = typeof users.$inferSelect;
+export const links = pgTable("links", {
+  id: serial("id").primaryKey(),
+  url: text("url").notNull(),
+  title: text("title").notNull(),
+  category: text("category").notNull(),
+  favicon: text("favicon"),
+  clickCount: integer("click_count").default(0),
+  lastClickedAt: timestamp("last_clicked_at"),
+  isFavorite: boolean("is_favorite").default(false),
+  tags: text("tags").array(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const connectedApps = pgTable("connected_apps", {
+  id: serial("id").primaryKey(),
+  provider: text("provider").notNull(), // 'google_calendar', 'drive', 'canva'
+  token: text("token").notNull(),
+  connectedAt: timestamp("connected_at").defaultNow(),
+});
+
+// Zod schemas
+export const insertConversationSchema = createInsertSchema(conversations).omit({ id: true, createdAt: true });
+export const insertMessageSchema = createInsertSchema(messages).omit({ id: true, createdAt: true });
+export const insertLinkSchema = createInsertSchema(links).omit({ id: true, createdAt: true, clickCount: true, lastClickedAt: true });
+export const insertConnectedAppSchema = createInsertSchema(connectedApps).omit({ id: true, connectedAt: true });
+
+// Types
+export type Conversation = typeof conversations.$inferSelect;
+export type InsertConversation = z.infer<typeof insertConversationSchema>;
+
+export type Message = typeof messages.$inferSelect;
+export type InsertMessage = z.infer<typeof insertMessageSchema>;
+
+export type Link = typeof links.$inferSelect;
+export type InsertLink = z.infer<typeof insertLinkSchema>;
+
+export type ConnectedApp = typeof connectedApps.$inferSelect;
+export type InsertConnectedApp = z.infer<typeof insertConnectedAppSchema>;

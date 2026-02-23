@@ -1,38 +1,99 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import { db } from "./db";
+import {
+  conversations, messages, links, connectedApps,
+  type InsertConversation, type InsertMessage, type InsertLink, type InsertConnectedApp,
+  type Conversation, type Message, type Link, type ConnectedApp
+} from "@shared/schema";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  // Conversations
+  getConversations(): Promise<Conversation[]>;
+  getConversation(id: number): Promise<Conversation | undefined>;
+  createConversation(data: InsertConversation): Promise<Conversation>;
+  deleteConversation(id: number): Promise<void>;
+  
+  // Messages
+  getMessages(conversationId: number): Promise<Message[]>;
+  createMessage(data: InsertMessage): Promise<Message>;
+
+  // Links
+  getLinks(): Promise<Link[]>;
+  getLink(id: number): Promise<Link | undefined>;
+  createLink(data: InsertLink): Promise<Link>;
+  updateLink(id: number, data: Partial<InsertLink> & { clickCount?: number, lastClickedAt?: Date }): Promise<Link>;
+  deleteLink(id: number): Promise<void>;
+
+  // Apps
+  getConnectedApps(): Promise<ConnectedApp[]>;
+  createConnectedApp(data: InsertConnectedApp): Promise<ConnectedApp>;
+  deleteConnectedApp(id: number): Promise<void>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
+export class DatabaseStorage implements IStorage {
+  async getConversations() {
+    return await db.select().from(conversations).orderBy(desc(conversations.createdAt));
+  }
+  
+  async getConversation(id: number) {
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
+    return conv;
+  }
+  
+  async createConversation(data: InsertConversation) {
+    const [conv] = await db.insert(conversations).values(data).returning();
+    return conv;
+  }
+  
+  async deleteConversation(id: number) {
+    await db.delete(messages).where(eq(messages.conversationId, id));
+    await db.delete(conversations).where(eq(conversations.id, id));
   }
 
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+  async getMessages(conversationId: number) {
+    return await db.select().from(messages).where(eq(messages.conversationId, conversationId)).orderBy(messages.createdAt);
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+  async createMessage(data: InsertMessage) {
+    const [msg] = await db.insert(messages).values(data).returning();
+    return msg;
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async getLinks() {
+    return await db.select().from(links).orderBy(desc(links.createdAt));
+  }
+
+  async getLink(id: number) {
+    const [link] = await db.select().from(links).where(eq(links.id, id));
+    return link;
+  }
+
+  async createLink(data: InsertLink) {
+    const [link] = await db.insert(links).values(data).returning();
+    return link;
+  }
+
+  async updateLink(id: number, data: Partial<InsertLink> & { clickCount?: number, lastClickedAt?: Date }) {
+    const [link] = await db.update(links).set(data).where(eq(links.id, id)).returning();
+    return link;
+  }
+
+  async deleteLink(id: number) {
+    await db.delete(links).where(eq(links.id, id));
+  }
+
+  async getConnectedApps() {
+    return await db.select().from(connectedApps).orderBy(desc(connectedApps.connectedAt));
+  }
+
+  async createConnectedApp(data: InsertConnectedApp) {
+    const [app] = await db.insert(connectedApps).values(data).returning();
+    return app;
+  }
+
+  async deleteConnectedApp(id: number) {
+    await db.delete(connectedApps).where(eq(connectedApps.id, id));
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();

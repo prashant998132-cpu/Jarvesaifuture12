@@ -1,16 +1,181 @@
 import type { Express } from "express";
-import { createServer, type Server } from "http";
+import type { Server } from "http";
 import { storage } from "./storage";
+import { api } from "@shared/routes";
+import { z } from "zod";
+import { GoogleGenAI } from "@google/genai";
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.AI_INTEGRATIONS_GEMINI_API_KEY,
+  httpOptions: {
+    apiVersion: "",
+    baseUrl: process.env.AI_INTEGRATIONS_GEMINI_BASE_URL,
+  },
+});
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  
+  // Conversations
+  app.get(api.conversations.list.path, async (req, res) => {
+    const convs = await storage.getConversations();
+    res.json(convs);
+  });
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.get(api.conversations.get.path, async (req, res) => {
+    const id = Number(req.params.id);
+    const conversation = await storage.getConversation(id);
+    if (!conversation) return res.status(404).json({ message: "Not found" });
+    const messages = await storage.getMessages(id);
+    res.json({ conversation, messages });
+  });
+
+  app.post(api.conversations.create.path, async (req, res) => {
+    try {
+      const input = api.conversations.create.input.parse(req.body);
+      const conv = await storage.createConversation(input);
+      res.status(201).json(conv);
+    } catch (e) {
+      if (e instanceof z.ZodError) res.status(400).json({ message: e.errors[0].message });
+    }
+  });
+
+  app.delete(api.conversations.delete.path, async (req, res) => {
+    await storage.deleteConversation(Number(req.params.id));
+    res.status(204).send();
+  });
+
+  // Chat/Messages with SSE
+  app.post(api.messages.create.path, async (req, res) => {
+    try {
+      const convId = Number(req.params.id);
+      const input = api.messages.create.input.parse(req.body);
+      
+      // Save user message
+      await storage.createMessage({ conversationId: convId, role: 'user', content: input.content });
+
+      // Get context
+      const messages = await storage.getMessages(convId);
+      const chatMessages = messages.map(m => ({
+        role: m.role as "user" | "model",
+        parts: [{ text: m.content }]
+      }));
+
+      // Setup SSE
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+
+      const systemInstruction = `You are JARVIS. Analyze the user input and return your reply.
+If the user asks for an image, video, calendar event, or document action, you can output JSON with:
+{ "intent": "IMAGE_GEN", "cleaned_prompt": "...", "message": "Your conversational reply" }.
+For normal chat, just respond directly as JARVIS, the autonomous AI.`;
+
+      try {
+        const stream = await ai.models.generateContentStream({
+          model: "gemini-3.1-pro-preview",
+          contents: chatMessages,
+          config: {
+            systemInstruction: systemInstruction,
+          }
+        });
+
+        let fullText = "";
+        for await (const chunk of stream) {
+          const text = chunk.text || "";
+          fullText += text;
+          res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+        }
+        
+        await storage.createMessage({ conversationId: convId, role: 'model', content: fullText });
+        res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+        res.end();
+      } catch (err) {
+        console.error("Gemini stream error:", err);
+        res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
+        res.end();
+      }
+    } catch (e) {
+       console.error("Message create error:", e);
+       if (!res.headersSent) res.status(500).json({ message: "Internal error" });
+    }
+  });
+
+  // Links
+  app.get(api.links.list.path, async (req, res) => {
+    res.json(await storage.getLinks());
+  });
+
+  app.post(api.links.create.path, async (req, res) => {
+    try {
+      const input = api.links.create.input.parse(req.body);
+      const link = await storage.createLink(input);
+      res.status(201).json(link);
+    } catch (e) {
+      if (e instanceof z.ZodError) res.status(400).json({ message: e.errors[0].message });
+    }
+  });
+
+  app.patch(api.links.update.path, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      const input = api.links.update.input.parse(req.body);
+      const dataToUpdate: any = { ...input };
+      
+      if (input.lastClickedAt) {
+        dataToUpdate.lastClickedAt = new Date(input.lastClickedAt);
+      }
+      
+      // remove undefined
+      Object.keys(dataToUpdate).forEach(key => dataToUpdate[key] === undefined && delete dataToUpdate[key]);
+      
+      const link = await storage.updateLink(id, dataToUpdate);
+      res.json(link);
+    } catch (e) {
+      if (e instanceof z.ZodError) res.status(400).json({ message: e.errors[0].message });
+    }
+  });
+
+  app.delete(api.links.delete.path, async (req, res) => {
+    await storage.deleteLink(Number(req.params.id));
+    res.status(204).send();
+  });
+
+  // Apps
+  app.get(api.apps.list.path, async (req, res) => {
+    res.json(await storage.getConnectedApps());
+  });
+
+  app.post(api.apps.connect.path, async (req, res) => {
+    try {
+      const input = api.apps.connect.input.parse(req.body);
+      const app = await storage.createConnectedApp(input);
+      res.status(201).json(app);
+    } catch (e) {
+      if (e instanceof z.ZodError) res.status(400).json({ message: e.errors[0].message });
+    }
+  });
+
+  app.delete(api.apps.disconnect.path, async (req, res) => {
+    await storage.deleteConnectedApp(Number(req.params.id));
+    res.status(204).send();
+  });
+
+  // Seed DB
+  async function seedDatabase() {
+    const convs = await storage.getConversations();
+    if (convs.length === 0) {
+      const conv = await storage.createConversation({ title: "Welcome to JARVIS" });
+      await storage.createMessage({ conversationId: conv.id, role: "model", content: "Hello! I am JARVIS, your fully autonomous AI agent. How can I assist you today?" });
+      
+      await storage.createLink({ url: "https://fal.ai", title: "fal.ai API", category: "AI Tools", isFavorite: true, tags: ["images", "generation"] });
+      await storage.createLink({ url: "https://google.com/calendar", title: "Google Calendar", category: "Work", isFavorite: false, tags: ["calendar", "meetings"] });
+    }
+  }
+
+  await seedDatabase();
 
   return httpServer;
 }
