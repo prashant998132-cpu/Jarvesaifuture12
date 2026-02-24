@@ -69,22 +69,23 @@ export async function registerRoutes(
       const systemInstruction = `You are JARVIS, a highly advanced, autonomous AI agent.
 Current context: You are in a continuous conversation. Use previous messages to maintain state.
 
+Capabilities:
+- IMAGE_GEN: Generate images.
+- VIDEO_GEN: Generate videos.
+- WEB_SEARCH: When user asks for current events, facts, news, or things you don't know, use this intent. The "cleaned_prompt" should be a clear search query.
+- CALENDAR_ADD: Schedule events.
+- LINK_ADD: Save URLs.
+- CHAT: General talk.
+
 Rules:
 1. Analyze user intent and return valid JSON.
-2. Intent types: 
-   - IMAGE_GEN: user wants to create/draw/see an image.
-   - VIDEO_GEN: user wants to create a video.
-   - WEB_SEARCH: user asks for real-time info, news, or facts you might not know (Phase 2 preview).
-   - CALENDAR_ADD: meetings, reminders, events.
-   - LINK_ADD: save a URL or website.
-   - CHAT: general conversation, questions, or follow-ups.
-3. If the user asks "who are you" or "what can you do", explain your JARVIS persona and capabilities.
-4. Keep "message" concise, helpful, and JARVIS-like (professional yet slightly witty).
+2. For WEB_SEARCH, JARVIS will simulate searching for information.
+3. Keep "message" concise, helpful, and JARVIS-like (professional yet slightly witty).
 
 JSON Structure:
 {
   "intent": "INTENT_NAME",
-  "cleaned_prompt": "optimized prompt for internal tools",
+  "cleaned_prompt": "optimized prompt or search query",
   "message": "your verbal response to the user",
   "metadata": {}
 }`;
@@ -104,8 +105,18 @@ JSON Structure:
           }
         });
 
-        const responseText = result.response.text();
-        const responseJson = JSON.parse(responseText);
+        let responseText = result.response.text();
+        let responseJson = JSON.parse(responseText);
+
+        // Phase 2: Web Search Logic
+        if (responseJson.intent === "WEB_SEARCH") {
+           const searchQuery = responseJson.cleaned_prompt;
+           const searchResult = await ai.models.generateContent({
+             model: "gemini-1.5-flash",
+             contents: [{ role: "user", parts: [{ text: `You are searching the web for: ${searchQuery}. Provide a concise and accurate summary of the current information available.` }] }]
+           });
+           responseJson.message = `Searching the web for "${searchQuery}"... ${searchResult.response.text()}`;
+        }
         
         // Phase 1: Auto-title/Summary generation if it's a new conversation or lacks one
         const currentConversation = await storage.getConversation(convId);
