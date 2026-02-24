@@ -45,13 +45,16 @@ export class DatabaseStorage implements IStorage {
   }
   
   async createConversation(data: InsertConversation) {
-    const [conv] = await db.insert(conversations).values(data).returning();
+    const [conv] = await db.insert(conversations).values({
+      ...data,
+      summary: (data as any).summary || null
+    }).returning();
     return conv;
   }
   
-  async deleteConversation(id: number) {
-    await db.delete(messages).where(eq(messages.conversationId, id));
-    await db.delete(conversations).where(eq(conversations.id, id));
+  async updateConversation(id: number, data: Partial<InsertConversation>) {
+    const [conv] = await db.update(conversations).set(data).where(eq(conversations.id, id)).returning();
+    return conv;
   }
 
   async getMessages(conversationId: number) {

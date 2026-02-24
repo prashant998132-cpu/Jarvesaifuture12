@@ -56,28 +56,42 @@ export async function registerRoutes(
       // Save user message
       await storage.createMessage({ conversationId: convId, role: 'user', content: input.content });
 
-      // Get context
-      const messages = await storage.getMessages(convId);
-      const chatMessages = messages.map(m => ({
-        role: m.role as "user" | "model",
+      // Get context - limited to last 10 messages for token efficiency and focused context
+      const allMessages = await storage.getMessages(convId);
+      const contextMessages = allMessages.slice(-10);
+      const chatMessages = contextMessages.map(m => ({
+        role: m.role === 'user' ? 'user' : 'model' as "user" | "model",
         parts: [{ text: m.content }]
       }));
+
+      // Enhanced System Instruction with better intent detection and conversational memory guidelines
+      const systemInstruction = `You are JARVIS, a highly advanced, autonomous AI agent.
+Current context: You are in a continuous conversation. Use previous messages to maintain state.
+
+Rules:
+1. Analyze user intent and return valid JSON.
+2. Intent types: 
+   - IMAGE_GEN: user wants to create/draw/see an image.
+   - VIDEO_GEN: user wants to create a video.
+   - WEB_SEARCH: user asks for real-time info, news, or facts you might not know (Phase 2 preview).
+   - CALENDAR_ADD: meetings, reminders, events.
+   - LINK_ADD: save a URL or website.
+   - CHAT: general conversation, questions, or follow-ups.
+3. If the user asks "who are you" or "what can you do", explain your JARVIS persona and capabilities.
+4. Keep "message" concise, helpful, and JARVIS-like (professional yet slightly witty).
+
+JSON Structure:
+{
+  "intent": "INTENT_NAME",
+  "cleaned_prompt": "optimized prompt for internal tools",
+  "message": "your verbal response to the user",
+  "metadata": {}
+}`;
 
       // Setup SSE
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
-
-      const systemInstruction = `You are JARVIS, a fully autonomous AI agent. 
-Analyze the user input and return valid JSON with these fields:
-- intent: one of IMAGE_GEN, VIDEO_GEN, TEXT_PROCESS, CODE_GEN, AUDIO_GEN, CALENDAR_ADD, CANVA_DESIGN, DRIVE_ACCESS, LINK_ADD, CHAT
-- cleaned_prompt: optimized prompt for the action
-- message: conversational reply to the user
-- metadata: optional structured data for the intent
-
-Detect image intent from words like image, photo, picture, generate, draw.
-Detect calendar from meeting, event, schedule, reminder.
-Return only JSON.`;
 
       try {
         const result = await ai.models.generateContent({
@@ -91,6 +105,18 @@ Return only JSON.`;
 
         const responseText = result.response.text();
         const responseJson = JSON.parse(responseText);
+        
+        // Phase 1: Auto-title/Summary generation if it's a new conversation or lacks one
+        const currentConversation = await storage.getConversation(convId);
+        if (currentConversation && (!currentConversation.summary || currentConversation.title === "New Chat")) {
+           // We can update the title based on the first few messages
+           if (allMessages.length >= 2) {
+             const titlePrompt = `Generate a very short (3-5 words) title for this conversation based on these messages: ${JSON.stringify(allMessages.slice(0, 3).map(m => m.content))}. Return only the title text.`;
+             const titleResult = await ai.models.generateContent(titlePrompt);
+             const newTitle = titleResult.response.text().trim().replace(/^["']|["']$/g, '');
+             await storage.updateConversation(convId, { title: newTitle });
+           }
+        }
         
         // Save model message with metadata
         await storage.createMessage({ 

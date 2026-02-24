@@ -5,6 +5,7 @@ import { z } from "zod";
 export const conversations = pgTable("conversations", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
+  summary: text("summary"), // Added for Phase 1 memory enhancement
   createdAt: timestamp("created_at").defaultNow(),
 });
 
