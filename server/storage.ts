@@ -57,6 +57,11 @@ export class DatabaseStorage implements IStorage {
     return conv;
   }
 
+  async deleteConversation(id: number) {
+    await db.delete(messages).where(eq(messages.conversationId, id));
+    await db.delete(conversations).where(eq(conversations.id, id));
+  }
+
   async getMessages(conversationId: number) {
     return await db.select().from(messages).where(eq(messages.conversationId, conversationId)).orderBy(messages.createdAt);
   }

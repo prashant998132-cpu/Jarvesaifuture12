@@ -42,6 +42,7 @@ export async function registerRoutes(
     }
   });
 
+  // Storage interface update for deleteConversation
   app.delete(api.conversations.delete.path, async (req, res) => {
     await storage.deleteConversation(Number(req.params.id));
     res.status(204).send();
